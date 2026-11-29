@@ -233,6 +233,11 @@ export function createCityDialogController(options: CityDialogControllerOptions)
         });
       }
     }
+    // 极简模式会裁掉指向远处建筑的 teleport: 选项；若整条节点都被裁空，
+    // 补一个关闭按钮，避免 #npcOptions 空置导致只能靠 ✕ 退出。
+    if (node.options.length > 0 && dialogOptions.length === 0) {
+      dialogOptions.push({ text: '告辞', onPick: () => controller.closeNpc() });
+    }
     renderOptions(dialogOptions);
   };
 

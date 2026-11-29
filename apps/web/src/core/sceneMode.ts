@@ -2,6 +2,7 @@ import { townApiFetch } from './townApi';
 
 const cacheKey = 'minicity.scene-mode';
 let minimal = false;
+let reloadRequested = false;
 
 export const isMinimalScene = () => minimal;
 
@@ -22,8 +23,17 @@ export async function loadSceneMode(): Promise<void> {
   } catch { /* Keep the last known mode when the city is offline. */ }
 }
 
-export function syncSceneMode(value: unknown): void {
-  if (typeof value !== 'boolean' || value === minimal) return;
+/**
+ * Aligns the live page with a mode announced by the server. Returns true when
+ * the page is reloading and the caller must stop handling the current message:
+ * `minimal` and the session cache are updated before reload, and the lock makes
+ * repeated announcements (hello plus broadcast, reconnects) a no-op.
+ */
+export function syncSceneMode(value: unknown): boolean {
+  if (typeof value !== 'boolean' || value === minimal || reloadRequested) return false;
+  reloadRequested = true;
+  minimal = value;
   remember(value);
   window.location.reload();
+  return true;
 }

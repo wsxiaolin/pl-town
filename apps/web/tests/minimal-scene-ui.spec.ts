@@ -50,3 +50,24 @@ test('NPC navigation lists only destinations present in the scene', async ({ pag
   });
   await expect(page.locator('#npcOptions button')).toHaveText(['档案馆', '告辞']);
 });
+
+test('a node whose every option was trimmed still offers a way out', async ({ page }) => {
+  const labels = await page.evaluate(async () => {
+    const path = '/src/adapters/ui/cityDialogController.ts';
+    const { createCityDialogController } = await import(path) as typeof import('../src/adapters/ui/cityDialogController');
+    const controller = createCityDialogController({
+      document, buildingContent: {}, getQuestAction: () => null,
+      performQuestAction: () => { throw new Error('Unexpected quest action'); },
+      pauseNpcs() {}, resumeNpcs() {}, onNpcInteracted() {}, showToast() {},
+      hasNavigationTarget: (id) => id === 'archive',
+    });
+    controller.openNpc({
+      profile: { id: 'guide', name: '向导', head: 0, body: 0, dialog: [{ text: '去哪？', options: [
+        { text: '天文台', action: 'teleport:echo_observatory', next: null },
+      ] }] },
+      mesh: { rotation: { y: 0 }, position: { x: 0, z: 0 } },
+    });
+    return [...document.querySelectorAll('#npcOptions button')].map((item) => (item as HTMLButtonElement).textContent);
+  });
+  expect(labels).toEqual(['告辞']);
+});
