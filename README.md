@@ -63,6 +63,11 @@ apps/
 package.json workspace commands only
 ```
 
+The npm workspaces share the root `package-lock.json`; do not add per-app npm
+lockfiles. Run dependency updates from the repository root (for example,
+`npm install ws@^8.23.0 -w @minicity/server`) and commit the workspace manifest
+and root lockfile together. CI and deployment both install this shared tree.
+
 Runtime data uses `DATA_DIR` (the default is `data/` relative to the server
 working directory) and is ignored by Git.
 

@@ -317,6 +317,10 @@ test.describe('touch-capable tablet', () => {
   test.use({ hasTouch: true, viewport: { width: 1024, height: 768 } });
 
   test('wheel capture area is available but its graphics wait for a touch drag', async ({ page }) => {
+    // Install before boot so every timer uses the same clock. A CSS assertion
+    // between touchStart and touchMove can otherwise consume the camera's
+    // 420 ms long-press window on software GL and turn this drag into a pan.
+    await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
     await enterCity(page);
     const control = page.locator('#movementControl');
     const base = page.locator('#movementControlBase');
@@ -325,11 +329,20 @@ test.describe('touch-capable tablet', () => {
     const bounds = await control.boundingBox();
     expect(bounds).not.toBeNull();
     const start = { x: bounds!.x + 86, y: bounds!.y + 110 };
-  const before = await page.evaluate(() => (window as any)._mini.player.position.clone().toArray());
+    const before = await page.evaluate(() => (window as any)._mini.player.position.clone().toArray());
     const client = await page.context().newCDPSession(page);
-    await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...start, id: 1, radiusX: 2, radiusY: 2 }] });
-    await expect(base).toHaveCSS('opacity', '0');
-    await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: start.x + 52, y: start.y, id: 1, radiusX: 2, radiusY: 2 }] });
+    // A fixed future instant avoids another wall-clock race while pausing;
+    // boot must finish within the test's 90 s deadline, well before this hour.
+    await page.clock.pauseAt(new Date('2026-01-01T01:00:00Z'));
+    try {
+      await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...start, id: 1, radiusX: 2, radiusY: 2 }] });
+      await expect(base).toHaveCSS('opacity', '0');
+      await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: start.x + 52, y: start.y, id: 1, radiusX: 2, radiusY: 2 }] });
+      await expect(control).toHaveClass(/active/);
+      await expect(page.locator('body')).not.toHaveClass(/camera-pan-active/);
+    } finally {
+      await page.clock.resume();
+    }
     await expect(base).toHaveCSS('opacity', '1');
     // Under software-GL / parallel load the frame loop advances slower, so a
     // fixed 350ms wait under-shoots the 0.3 threshold. Poll for the player to

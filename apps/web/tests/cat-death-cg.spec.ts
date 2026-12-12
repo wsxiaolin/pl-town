@@ -16,8 +16,8 @@ test('Cat Death CG is available only through the hidden cinematic debug API', as
   });
   expect(apiShape).toEqual({ hasPlay: true, hasStop: true, hasStatus: true, hasPublicShortcut: false });
 
-  const handleShape = await page.evaluate(() => {
-    const handle = (window as any)._mini.cinematics.playCatDeath();
+  const handle = await page.evaluateHandle(() => (window as any)._mini.cinematics.playCatDeath());
+  const handleShape = await handle.evaluate(handle => {
     return {
       hasFinished: handle.finished instanceof Promise,
       hasStop: typeof handle.stop === 'function',
@@ -34,7 +34,9 @@ test('Cat Death CG is available only through the hidden cinematic debug API', as
   await expect(overlay.locator('canvas')).toBeVisible();
   await expect(overlay.getByText('自由从来不是死亡的反义词')).toHaveCount(0);
   await expect(overlay.locator('.cat-death-cg__end-blackout')).toHaveCount(1);
-  await expect(overlay.locator('.cat-death-cg__caption.is-current')).toBeVisible({ timeout: 8_000 });
+  // Caption slots crossfade: both can be current until the next animation
+  // frame, especially under software GL. Visibility does not require uniqueness.
+  await expect(overlay.locator('.cat-death-cg__caption.is-current').first()).toBeVisible();
 
   const viewport = await page.evaluate(() => {
     const canvas = document.querySelector<HTMLCanvasElement>('[data-cat-death-cg] canvas')!;
@@ -48,10 +50,29 @@ test('Cat Death CG is available only through the hidden cinematic debug API', as
   expect(viewport.canvasHeight).toBeGreaterThan(0);
   expect(viewport.overflow).toBeLessThanOrEqual(1);
 
-  expect(await page.evaluate(() => (window as any)._mini.cinematics.stopCatDeath())).toBe(true);
-  // stopCatDeath schedules a 650 ms removal timer, but software-GL runners can
-  // stall the main thread for seconds per frame; 2 s proved too tight (shard 1
-  // flake on #249). 8 s only widens the assertion window, not the product path.
-  await expect(overlay).toHaveCount(0, { timeout: 8_000 });
-  expect(await page.evaluate(() => (window as any)._mini.cinematics.isCatDeathActive())).toBe(false);
+  // Active clears synchronously, but finished resolves only after the real
+  // fade-out timer detaches the overlay. Await that lifecycle rather than
+  // racing a DOM poll's wall-clock budget against a stalled software-GL frame.
+  const stopped = await handle.evaluate(async handle => {
+    const stopped = (window as any)._mini.cinematics.stopCatDeath();
+    const activeAfterStop = (window as any)._mini.cinematics.isCatDeathActive();
+    const mountedAfterStop = document.querySelectorAll('[data-cat-death-cg]').length;
+    const reason = await handle.finished;
+    return {
+      stopped,
+      activeAfterStop,
+      mountedAfterStop,
+      reason,
+      mountedAfterFinish: document.querySelectorAll('[data-cat-death-cg]').length,
+    };
+  });
+  expect(stopped).toEqual({
+    stopped: true,
+    activeAfterStop: false,
+    mountedAfterStop: 1,
+    reason: 'skipped',
+    mountedAfterFinish: 0,
+  });
+  await expect(overlay).toHaveCount(0);
+  await handle.dispose();
 });
