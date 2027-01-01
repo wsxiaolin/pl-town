@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { PNG } from 'pngjs';
-import { FRAME_ADVANCE_TIMEOUT, RENDER_SETTINGS, seedCityStorage, stubCityWebSocket, stubNewsstandWebSocket, stubWorldCatalogWebSocket, waitForCityBooted, waitForCityReady } from './helpers';
+import { FRAME_ADVANCE_TIMEOUT, RENDER_SETTINGS, seedCityStorage, stubCityWebSocket, stubFullScene, stubNewsstandWebSocket, stubWorldCatalogWebSocket, waitForCityBooted, waitForCityReady } from './helpers';
 
 const viewports = [
   { name: 'desktop', width: 1440, height: 900 },
@@ -416,6 +416,7 @@ test('cloud inventory and scene discoveries work in the rendered city', async ({
     }) });
   });
 
+  await stubFullScene(page);
   await page.goto('/');
   // Heavy boot (full download + shader precompile) on a slow CI runner with
   // software GL needs well past the 5 s default — 60 s matched the is-ready
@@ -1324,6 +1325,7 @@ test('wild mushroom restaurant three-visit story unlocks both achievements', asy
       construct(Target, args) { return String(args[0]).includes(':8787') ? new MushroomGameWebSocket() : Reflect.construct(Target, args); },
     }) });
   });
+  await stubFullScene(page);
   await seedCityStorage(page, 'mushroom-tester');
   await waitForCityBooted(page);
 

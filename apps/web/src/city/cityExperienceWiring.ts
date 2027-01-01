@@ -5,6 +5,7 @@
 import type { CityDialogController } from '../adapters/ui/cityDialogController';
 import type { PaintingAiCanvasHandlers } from '../adapters/ui/paintingAiCanvasController';
 import { openCityGovernancePanel } from '../adapters/ui/cityGovernancePanel';
+import { isMinimalScene } from '../core/sceneMode';
 import type { BuildingEntity } from './buildingEntity';
 import { createWildMushroomRestaurant } from './wildMushroomRestaurant';
 import { createPaintingAiStudio } from './paintingAiStudio';
@@ -96,7 +97,7 @@ export function createCityExperienceWiring(options: CityExperienceWiringOptions)
     getMutualAidController: options.getMutualAidController,
     getLibrarySearchController: options.getLibrarySearchController,
     trackInteraction: options.trackInteraction,
-    getWildMushroomRestaurant: () => wildMushroomRestaurant,
+    getWildMushroomRestaurant: () => isMinimalScene() ? null : wildMushroomRestaurant,
     getPaintingAiStudio: () => paintingAiStudio,
     getFilmCityController: () => filmCityExperience,
     getGenshinInstituteController: () => genshinInstitute,

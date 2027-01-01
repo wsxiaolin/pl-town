@@ -349,6 +349,12 @@ export const NORTH_DISTRICT_AREA = Object.freeze({
   laneWidth: 1.35,
 });
 
+// 极简模式：平面地表、步行范围与相机共用同一城区外框。北城沿负 Z 延伸。
+export const CITY_ONLY_BOUNDS = Object.freeze({
+  minX: -CITY_LIMIT, maxX: CITY_LIMIT,
+  minZ: NORTH_DISTRICT_AREA.ground.maxZ, maxZ: CITY_LIMIT,
+});
+
 export const CITY_CONFIG = Object.freeze({
   cameraNearSize: 10,
   cameraZoomMin: 2,

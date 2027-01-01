@@ -98,6 +98,12 @@ export async function waitForMapShotsPreloaded(page: Page, timeout = 20_000): Pr
   );
 }
 
+// Specs for landmarks, events and construction details need the full world,
+// regardless of whether a dev server is present or has minimal mode enabled.
+export async function stubFullScene(page: Page): Promise<void> {
+  await page.route('**/town-api/scene-mode', (route) => route.fulfill({ json: { minimal: false } }));
+}
+
 /** Convenience: seed defaults, navigate, and wait for boot in one call. */
 export async function waitForCityReady(page: Page, user = 'tester'): Promise<void> {
   await seedCityStorage(page, user);

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { isMinimalScene } from '../core/sceneMode';
 import { RENDER_ORDER, SURFACE_Y } from './layers';
-import { EAST_RING_ROAD_END_X, ECHO_OBSERVATORY_AREA, MAIN_ROAD_WIDTH, NORTH_DISTRICT_AREA, RING_ARM_INNER_X, RING_ROAD_RADII, WEST_RING_ROAD_END_X } from '../city/data/cityConfig';
+import { CITY_ONLY_BOUNDS, EAST_RING_ROAD_END_X, ECHO_OBSERVATORY_AREA, MAIN_ROAD_WIDTH, NORTH_DISTRICT_AREA, RING_ARM_INNER_X, RING_ROAD_RADII, WEST_RING_ROAD_END_X } from '../city/data/cityConfig';
 import { BUILDING_DEFS } from '../city/data/buildings';
 import { CITY_GROUND_PLAN } from '../city/data/terrain/_cityGround';
 import { batchStaticMeshes } from './staticMeshBatcher';
@@ -68,11 +68,13 @@ export function createCitySurfaces(options: CitySurfaceOptions): void {
     pathMaterials.push(material);
   };
 
+  const minimal = isMinimalScene();
+  if (!minimal) addWorldGround();
   addGround();
   addPaths();
   batchStaticMeshes(scene, scene.children.filter((child) => !existingSceneChildren.has(child)));
 
-  function addGround(): void {
+  function addWorldGround(): void {
     // Vertex tint carries river sand and matches the untextured alpine perimeter.
     const farMat = createMaterial({ color: isNight ? 0x527d38 : WORLD_GROUND_GRASS_COLOR, roughness: 1, metalness: 0, vertexColors: true });
     // Keep the single world terrain carrier behind every intentional surface
@@ -88,16 +90,27 @@ export function createCitySurfaces(options: CitySurfaceOptions): void {
     farGround.receiveShadow = true;
     farGround.renderOrder = RENDER_ORDER.base;
     scene.add(farGround);
+    groundMaterials.push({ mat: farMat, day: WORLD_GROUND_GRASS_COLOR, night: 0x527d38 });
+  }
 
+  function addGround(): void {
     const districtMat = createLayerMaterial({
       color: isNight ? 0xb4b0a4 : 0xe0d8cc,
       roughness: 1,
       tex: 'ground2',
       rx: 18,
       ry: 18,
-      vertexColors: true,
+      vertexColors: !minimal,
     });
-    const district = createMesh(createGroundReliefGeometry(CITY_GROUND_PLAN.relief, SURFACE_Y.district), districtMat);
+    // 同一块平面托住主城、北城和城门之间的道路；外沿留两单位承接道路端点。
+    const { minX, maxX, minZ, maxZ } = CITY_ONLY_BOUNDS;
+    const district = createMesh(minimal
+      ? new THREE.PlaneGeometry(maxX - minX + 4, maxZ - minZ + 4)
+      : createGroundReliefGeometry(CITY_GROUND_PLAN.relief, SURFACE_Y.district), districtMat);
+    if (minimal) {
+      district.rotation.x = -Math.PI / 2;
+      district.position.set((minX + maxX) / 2, SURFACE_Y.district, (minZ + maxZ) / 2);
+    }
     district.name = 'city-district-ground';
     district.receiveShadow = true;
     district.renderOrder = RENDER_ORDER.district;
@@ -139,13 +152,12 @@ export function createCitySurfaces(options: CitySurfaceOptions): void {
     scene.add(pavingStones);
 
     groundMaterials.push(
-      { mat: farMat, day: WORLD_GROUND_GRASS_COLOR, night: 0x527d38 },
       { mat: districtMat, day: 0xe0d8cc, night: 0xb4b0a4 },
       { mat: plazaMat, day: 0xe8e7e4, night: 0xb0afa8 },
       { mat: grassMat, day: 0xc0d0a0, night: 0x6a7a50 },
       { mat: pavingMat, day: paving.dayColor, night: paving.nightColor },
     );
-    if (isMinimalScene()) return;
+    if (minimal) return;
     const echoGroundMat = createLayerMaterial({ color: isNight ? 0x667256 : 0xb8c99d, roughness: 1, tex: 'ground4', rx: 8, ry: 6 });
     const echoGround = createMesh(new THREE.PlaneGeometry(ECHO_OBSERVATORY_AREA.width, ECHO_OBSERVATORY_AREA.depth), echoGroundMat);
     echoGround.rotation.x = -Math.PI / 2;
@@ -196,7 +208,7 @@ export function createCitySurfaces(options: CitySurfaceOptions): void {
     addRoadSegment(2.0, MAIN_ROAD_WIDTH, -RING_ROAD_RADII.outer, 0, false, 'pavement');
     addRoadSegment(2.0, MAIN_ROAD_WIDTH, RING_ROAD_RADII.outer, 0, false, 'pavement');
 
-    if (!isMinimalScene()) ECHO_OBSERVATORY_AREA.roadSegments.forEach((segment) => {
+    if (!minimal) ECHO_OBSERVATORY_AREA.roadSegments.forEach((segment) => {
       const [x1, z1, x2, z2] = segment as [number, number, number, number];
       const dx = x2 - x1;
       const dz = z2 - z1;
@@ -215,7 +227,7 @@ export function createCitySurfaces(options: CitySurfaceOptions): void {
       road.userData.district = 'echo-observatory-road';
       scene.add(road);
     });
-    if (!isMinimalScene()) addLamps([[44, 0, -1.3], [52, 0, 1.3], [60, 0, -1.3], [66, 0, 1.3]]);
+    if (!minimal) addLamps([[44, 0, -1.3], [52, 0, 1.3], [60, 0, -1.3], [66, 0, 1.3]]);
 
     const lineMat = createLayerMaterial({ color: 0xe8b34b, roughness: 0.6, metalness: 0.1 });
     trackPathMaterial(lineMat);

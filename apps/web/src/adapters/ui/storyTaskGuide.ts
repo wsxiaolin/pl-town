@@ -57,8 +57,13 @@ export function initStoryTaskGuide(
   document: Document,
   options: { onNavigate?: (storyId: string | null) => void } = {},
 ): void {
-  activeGuide?.dispose();
+  disposeStoryTaskGuide();
   activeGuide = createStoryTaskGuide(document, options);
+}
+
+export function disposeStoryTaskGuide(): void {
+  activeGuide?.dispose();
+  activeGuide = null;
 }
 
 /** 供剧情流程转发的指引事件入口。 */

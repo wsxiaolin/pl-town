@@ -378,22 +378,37 @@ export function createSceneInterestPoints(input: SceneInterestPointOptionsInput)
       return material;
     },
   };
-  const westBeach = createWestBeach(options);
-  function disposeCoast() {
-    westBeach.entity.object.traverse((child) => {
-      if (child instanceof THREE.Mesh && child.userData.dynamicMaterial instanceof THREE.Material) {
-        child.userData.dynamicMaterial.dispose();
-      }
-    });
+  const catCafeNote = createCatCafeNote(options);
+  const orangeTree = createOrangeTree(options);
+  const orangeFruits: THREE.Mesh[] = [];
+  orangeTree.object.traverse((object) => {
+    if (object instanceof THREE.Mesh && typeof object.userData.orangeFruitIndex === 'number') orangeFruits.push(object);
+  });
+  function updateCommon(elapsedSeconds: number) {
+    for (const object of orangeFruits) {
+      const index = object.userData.orangeFruitIndex as number;
+      const baseY = object.userData.orangeFruitBaseY as number;
+      object.position.y = baseY + Math.sin(elapsedSeconds * 1.4 + index) * 0.012;
+    }
+  }
+  function disposeCommon() {
+    catCafeNote.object.removeFromParent();
+    orangeTree.object.removeFromParent();
     materialCache.forEach((material) => material.dispose());
     materialCache.clear();
   }
-  if (isMinimalScene()) return {
-    entities: new Map(), raycastTargets: [], obstacleRoots: [],
-    update: westBeach.update, setWaterDaylight: westBeach.setDaylight,
-    setBeachEncounterPhase() {}, setWellPhase() {}, setActiveStoryPoints() {},
-    dispose: disposeCoast,
-  };
+  if (isMinimalScene()) {
+    const list = [catCafeNote, orangeTree];
+    return {
+      entities: new Map(list.map((entity) => [entity.id, entity])),
+      raycastTargets: list.map((entity) => entity.object),
+      obstacleRoots: [],
+      update: updateCommon, setWaterDaylight() {},
+      setBeachEncounterPhase() {}, setWellPhase() {}, setActiveStoryPoints() {},
+      dispose: disposeCommon,
+    };
+  }
+  const westBeach = createWestBeach(options);
   const catCafeIceWall = createCatCafeIceWall(options);
   // 年份群岛站牌（T4b-c2，docs/t4b-ride-plan.md §2 编辑④）：与 yearTownTransit
   // 同批装配/同批销毁；实体并入 entities + baseRaycastTargets（非 story、
@@ -405,7 +420,7 @@ export function createSceneInterestPoints(input: SceneInterestPointOptionsInput)
   // 前提「遗迹一直在那里」），marker/hitbox 走 storyActivationVisual 按层激活；
   // update 驱动地基石夜间微光。story 集合与 echo 共用 setActiveStoryPoints。
   const chatRuins = createChatRuinsInterestPoints(options);
-  const list = [createCatCafeNote(options), catCafeIceWall, createOrangeTree(options), createLongjingWell(options), westBeach.entity, createEchoStonePile(options), createEchoTable(options), createEchoCabin(options), createEchoDiary(options), createEchoPhotoWall(options), createEchoCabinDoor(options), ...stationSigns.entities, ...zoo.entities, ...chatRuins.entities];
+  const list = [catCafeNote, catCafeIceWall, orangeTree, createLongjingWell(options), westBeach.entity, createEchoStonePile(options), createEchoTable(options), createEchoCabin(options), createEchoDiary(options), createEchoPhotoWall(options), createEchoCabinDoor(options), ...stationSigns.entities, ...zoo.entities, ...chatRuins.entities];
   const entities = new Map(list.map((entity) => [entity.id, entity]));
   const STORY_POINT_IDS: readonly string[] = [...ECHO_STORY_POINT_IDS, ...ZOO_STORY_POINT_IDS, ...CHATRUINS_STORY_POINT_IDS];
   const storyEntities = STORY_POINT_IDS
@@ -427,11 +442,6 @@ export function createSceneInterestPoints(input: SceneInterestPointOptionsInput)
     investigationMarkers.push(child);
   }));
   const activeInvestigationMarkers: THREE.Mesh[] = [];
-  const orangeTree = entities.get('origin-orange-tree')?.object;
-  const orangeFruits: THREE.Mesh[] = [];
-  orangeTree?.traverse((object) => {
-    if (object instanceof THREE.Mesh && typeof object.userData.orangeFruitIndex === 'number') orangeFruits.push(object);
-  });
   const well = entities.get('longjing-well')?.object;
   const vines: THREE.Mesh[] = [];
   well?.traverse((child) => { if (child instanceof THREE.Mesh && child.userData.wellVine) vines.push(child); });
@@ -445,13 +455,9 @@ export function createSceneInterestPoints(input: SceneInterestPointOptionsInput)
     obstacleRoots: [catCafeIceWall.object],
     update(elapsedSeconds) {
       westBeach.update(elapsedSeconds);
+      updateCommon(elapsedSeconds);
       zoo.update(elapsedSeconds);
       chatRuins.update(elapsedSeconds);
-      for (const object of orangeFruits) {
-        const index = object.userData.orangeFruitIndex as number;
-        const baseY = object.userData.orangeFruitBaseY as number;
-        object.position.y = baseY + Math.sin(elapsedSeconds * 1.4 + index) * 0.012;
-      }
       const wellAnimating = wellPhase === 'engulf' || wellPhase === 'recede';
       if (well && (wellStaticDirty || wellAnimating)) {
         const duration = wellPhase === 'engulf' ? 2.8 : wellPhase === 'recede' ? 2.2 : 0;
@@ -509,7 +515,12 @@ export function createSceneInterestPoints(input: SceneInterestPointOptionsInput)
       stationSigns.dispose();
       zoo.dispose();
       chatRuins.dispose();
-      disposeCoast();
+      westBeach.entity.object.traverse((child) => {
+        if (child instanceof THREE.Mesh && child.userData.dynamicMaterial instanceof THREE.Material) {
+          child.userData.dynamicMaterial.dispose();
+        }
+      });
+      disposeCommon();
     },
   };
 }

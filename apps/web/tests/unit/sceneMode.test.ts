@@ -29,6 +29,8 @@ test('scene mode reloads once and hello stops handling it', async () => {
     window: g.window, localStorage: g.localStorage,
     WebSocket: g.WebSocket, sessionStorage: g.sessionStorage,
     fetch: g.fetch,
+    __TOWN_VITE_API_BASE__: g.__TOWN_VITE_API_BASE__,
+    __TOWN_VITE_SERVER_URL__: g.__TOWN_VITE_SERVER_URL__,
   };
   const reloads: string[] = [];
   const storage = new Map<string, string>();
@@ -47,13 +49,26 @@ test('scene mode reloads once and hello stops handling it', async () => {
     setItem: (key: string, value: string) => { storage.set(key, value); },
     removeItem: (key: string) => { storage.delete(key); },
   };
-  g.fetch = async () => ({ ok: true, json: async () => ({ minimal: false }) });
+  g.__TOWN_VITE_API_BASE__ = '';
+  g.__TOWN_VITE_SERVER_URL__ = '';
+  g.fetch = async () => { throw new Error('offline'); };
   g.WebSocket = StubWebSocket as unknown;
 
   try {
     const scene = await import('../../src/core/sceneMode.js');
+    assert.equal(scene.isMinimalScene(), true, 'initial mode is minimal');
     await scene.loadSceneMode();
-    assert.equal(scene.isMinimalScene(), false, 'startup follows the server mode');
+    assert.equal(scene.isMinimalScene(), true, 'offline first visit defaults to minimal');
+    storage.set('minicity.scene-mode', 'false');
+    await scene.loadSceneMode();
+    assert.equal(scene.isMinimalScene(), false, 'offline reload respects a cached full scene');
+
+    for (const minimal of [true, false]) {
+      g.fetch = async () => Response.json({ minimal });
+      await scene.loadSceneMode();
+      assert.equal(scene.isMinimalScene(), minimal, 'server mode overrides the cache');
+      assert.equal(storage.get('minicity.scene-mode'), String(minimal));
+    }
 
     const { MultiplayerClient } = await import('../../src/network/MultiplayerClient.js');
     const client = new MultiplayerClient({});

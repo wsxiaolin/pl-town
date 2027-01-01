@@ -132,7 +132,8 @@ try {
   await page.locator('[data-view="world"]').click();
   await page.locator('#worldBuildingSelect').waitFor();
   await page.waitForFunction(() => document.querySelectorAll('#worldBuildingSelect option').length > 0);
-  for (const minimal of [true, false]) {
+  if (!await page.locator('#worldMinimal').isChecked()) throw new Error('New worlds must start in minimal mode');
+  for (const minimal of [false, true]) {
     const [saved] = await Promise.all([
       page.waitForResponse((response) => response.url() === `${origin}/admin/api/world/scene-mode`),
       page.locator('#worldMinimal').setChecked(minimal),

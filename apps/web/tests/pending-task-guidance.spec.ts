@@ -23,6 +23,7 @@ async function freshCity(page: Page) {
   stubCityWebSocket(page, { user: 'pending-guide-tester', unlockedBuildings: ['commons', 'research', 'newsstand', 'guesthouse'] });
   await page.route('**/town-api/**', (route) => {
     const endpoint = new URL(route.request().url()).pathname.split('/').at(-1);
+    if (endpoint === 'scene-mode') return route.fulfill({ json: { minimal: false } });
     if (endpoint === 'config') return route.fulfill({ json: config });
     if (endpoint === 'state') return route.fulfill({ json: state });
     return route.fulfill({ status: 204, body: '' });

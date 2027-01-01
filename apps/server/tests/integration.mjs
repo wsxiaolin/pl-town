@@ -466,15 +466,15 @@ try {
   const adminHeaders = { cookie, 'x-csrf-token': loginPayload.csrf };
   const initialScene = await fetch(sceneUrl);
   assert.equal(initialScene.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(await initialScene.json(), { minimal: false });
-  assert.deepEqual(alice.hello.sceneMode, { minimal: false });
-  assert.deepEqual(worldPayload.sceneMode, { minimal: false });
-  assert.equal((await writeMode(true, {})).status, 401);
-  assert.equal((await writeMode(true, { cookie })).status, 403);
-  assert.deepEqual(await (await writeMode(true, adminHeaders)).json(), { minimal: true });
-  assert.equal((await writeMode('false', adminHeaders)).status, 400);
-  assert.deepEqual(await (await fetch(sceneUrl)).json(), { minimal: true });
-  await waitFor(alice, 'world.scene-mode', (message) => message.minimal === true);
+  assert.deepEqual(await initialScene.json(), { minimal: true });
+  assert.deepEqual(alice.hello.sceneMode, { minimal: true });
+  assert.deepEqual(worldPayload.sceneMode, { minimal: true });
+  assert.equal((await writeMode(false, {})).status, 401);
+  assert.equal((await writeMode(false, { cookie })).status, 403);
+  assert.deepEqual(await (await writeMode(false, adminHeaders)).json(), { minimal: false });
+  assert.equal((await writeMode('true', adminHeaders)).status, 400);
+  assert.deepEqual(await (await fetch(sceneUrl)).json(), { minimal: false });
+  await waitFor(alice, 'world.scene-mode', (message) => message.minimal === false);
   if (!Array.isArray(yearTownCatalog) || yearTownCatalog.length !== 115) throw new Error('Admin world GET must expose the 115-entry year-town catalog');
   const townSample = yearTownCatalog.find((entry) => entry.id === 'yt-w2022-01');
   if (!townSample || townSample.townId !== 'island-2022' || townSample.num !== '2201' || typeof townSample.x !== 'number' || typeof townSample.z !== 'number' || typeof townSample.storyLocked !== 'boolean') throw new Error('Admin world year-town catalog entries must keep the YearTownCatalogEntry structure');
@@ -1289,8 +1289,8 @@ try {
     throw new Error('Restoring a backup must re-apply the persisted shop catalog');
   }
   const restoredShopClient = await connect('Alice');
-  assert.deepEqual(restoredShopClient.hello.sceneMode, { minimal: true });
-  assert.deepEqual(await (await fetch(sceneUrl)).json(), { minimal: true });
+  assert.deepEqual(restoredShopClient.hello.sceneMode, { minimal: false });
+  assert.deepEqual(await (await fetch(sceneUrl)).json(), { minimal: false });
   if (restoredShopClient.hello.catalog?.products?.beef?.unitPrice !== 123) {
     throw new Error('A freshly connected client must receive the restored shop catalog');
   }

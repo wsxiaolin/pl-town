@@ -106,7 +106,7 @@ export function assembleCityWorld(options: {
     // 年份镇主题 NPC 与主城 NPC 同管道合流（T6R-b4）；年份镇 NPC 定点迎宾
     // （home==work、patrolRadius 0、主城路网不可达），主城 NPC 行为不变。
     profiles: minimal
-      ? NPC_PROFILES.filter(({ home, work }) => inCity(home[0]!, home[1]!) && (!work || inCity(work[0]!, work[1]!)))
+      ? NPC_PROFILES.filter(({ home, work, storyOnly }) => !storyOnly && inCity(home[0]!, home[1]!) && (!work || inCity(work[0]!, work[1]!)))
       : [...NPC_PROFILES, ...YEAR_TOWN_NPCS],
     npcList: options.npcList,
     actors: {
@@ -153,16 +153,16 @@ export function assembleCityWorld(options: {
   // ── 世界地形（岚屏岭山脉 / 晨溪河 / 明澜外海 / 城缘草甸）：地表 ground 之后挂接。
   // 配置在 city/data/terrain/，渲染器逐条消费；山脉与草甸工厂不自行挂接
   // 场景，由这里 scene.add；河流与外海工厂内部自行 scene.add。
-  const mountainTerrain = createMountainTerrain({ scene });
-  scene.add(mountainTerrain.object);
+  const mountainTerrain = minimal ? null : createMountainTerrain({ scene });
+  if (mountainTerrain) scene.add(mountainTerrain.object);
   const cityGround = minimal ? null : createCityGround({ scene });
   if (cityGround) scene.add(cityGround.object);
   // 松树（v7 起为顶点色单材质）与草簇/花丛/灌木按 18 单位网格实例化合批：
   // 此前约 110 棵松树各带 4 材质组（≈440 draw call），合批后每格每变体
   // 一个 InstancedMesh；山体/麓原/草甸为逐峰唯一几何，批量器自动跳过。
-  batchStaticMeshes(scene, cityGround ? [mountainTerrain.object, cityGround.object] : [mountainTerrain.object]);
-  const riverChenxi = createRiverChenxi({ scene });
-  const minglanIsles = createMinglanIsles({ scene });
+  if (mountainTerrain && cityGround) batchStaticMeshes(scene, [mountainTerrain.object, cityGround.object]);
+  const riverChenxi = minimal ? null : createRiverChenxi({ scene });
+  const minglanIsles = minimal ? null : createMinglanIsles({ scene });
   // 南洋年份群岛（T7）：2 座大城 + 启源站岛台 + 沙线盘；南海水面扩展在 westBeach 的唯一
   // Water 实例内完成（sceneInterestPoints 消费），这里只挂岛体。
   const archipelagoIsles = minimal ? null : createArchipelagoIsles({ scene });
@@ -176,7 +176,7 @@ export function assembleCityWorld(options: {
   const baseSetWaterDaylight = worldDecorations.setWaterDaylight.bind(worldDecorations);
   worldDecorations.setWaterDaylight = (value?: number, instant = false) => {
     baseSetWaterDaylight(value, instant);
-    riverChenxi.setDaylight(value ?? 1, instant);
+    riverChenxi?.setDaylight(value ?? 1, instant);
   };
   // 导航：不把地形注册为障碍组。registerObstacleGroup 对整组只生成一个
   // setFromObject AABB——山脉组横跨 x≈[-148,276]、z≈[-294,-110]，会把环线
@@ -189,7 +189,10 @@ export function assembleCityWorld(options: {
     // 年份镇合流（设计 §7.1）：115 座与 BUILDING_DEFS 同管道进同一
     // BuildingEntity 工厂（meshFactory 造型 / labels / interaction / 地图图标）；
     // baseY=岛台面、hasPlot:false 由 yearTownBuildings 合流层给出。
-    definitions: minimal ? BUILDING_DEFS.filter(({ x, z }) => inCity(x, z)) : [...BUILDING_DEFS, ...YEAR_TOWN_BUILDING_DEFS],
+    // 海边观景台的入口在城内，但栈桥主体伸出西岸；移除海面时也不留下悬空栈桥。
+    definitions: minimal
+      ? BUILDING_DEFS.filter(({ id, x, z }) => id !== 'observation_deck' && inCity(x, z))
+      : [...BUILDING_DEFS, ...YEAR_TOWN_BUILDING_DEFS],
     builders: graphics.buildingBuilders,
     addFacade: graphics.textures.addFacade,
     material: graphics.mesh.stdMat,
@@ -279,7 +282,7 @@ export function assembleCityWorld(options: {
   worldDecorations.update = (elapsed) => {
     updateDecorations(elapsed);
     constructionScene.update();
-    riverChenxi.update(elapsed ?? 0);
+    riverChenxi?.update(elapsed ?? 0);
     updateKomorebiClockworks(options.buildings, elapsed ?? 0, options.reduced);
     // 跨海交通列车巡游（矩阵级更新；frameLoop 每帧调 worldDecorations.update）。
     yearTownTransit?.update(elapsed ?? 0);
@@ -298,10 +301,10 @@ export function assembleCityWorld(options: {
     echoObservatoryBatch: () => echoObservatoryBatch,
     terrain: {
       dispose() {
-        mountainTerrain.dispose();
+        mountainTerrain?.dispose();
         cityGround?.dispose();
-        riverChenxi.dispose();
-        minglanIsles.dispose();
+        riverChenxi?.dispose();
+        minglanIsles?.dispose();
         archipelagoIsles?.dispose();
         yearTownGround?.dispose();
         yearTownTransit?.dispose();

@@ -53,6 +53,7 @@ async function stubCityAndBoot(page: Parameters<typeof stubCityWebSocket>[0], us
   stubCityWebSocket(page, { user, unlockedBuildings: ['commons'] });
   await page.route('**/town-api/**', (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/scene-mode')) return route.fulfill({ json: { minimal: false } });
     if (path.endsWith('/city/config')) return route.fulfill({ json: config });
     if (path.endsWith('/city/state')) return route.fulfill({ json: state });
     return route.fulfill({ status: 204, body: '' });

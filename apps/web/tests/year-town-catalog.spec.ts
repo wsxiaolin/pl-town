@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { stubCityWebSocket, waitForCityReady } from './helpers';
+import { stubCityWebSocket, stubFullScene, waitForCityReady } from './helpers';
+
+test.beforeEach(async ({ page }) => stubFullScene(page));
 
 // 纪念名录/总目塔检索冒烟：建筑对话 → 名录抽屉 → 检索 → 纪念设施面板。
 // 全静态数据（gen-index 本地模块），零实时 API。

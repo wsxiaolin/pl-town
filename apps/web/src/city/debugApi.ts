@@ -148,11 +148,11 @@ function createMiniCityApi(options: DebugApiOptions) {
      *  读实时行程（phase/s/speed/落点）；history() 读最近到站记录（c6 断言
      *  arrival.y 与目标站 baseY 吻合 <0.01）。 */
     transit: {
-      stations: () => TRANSIT_STATIONS,
-      interact: (id: string) => options.transit.interact(id as TransitStationId),
-      start: (fromId: string, toId: string) => options.transit.startRide(fromId, toId),
-      state: () => options.transit.state(),
-      history: () => options.transit.history(),
+      stations: () => options.transit ? TRANSIT_STATIONS : [],
+      interact: (id: string) => options.transit?.interact(id as TransitStationId) ?? false,
+      start: (fromId: string, toId: string) => options.transit?.startRide(fromId, toId) ?? false,
+      state: () => options.transit?.state() ?? null,
+      history: () => options.transit?.history() ?? [],
     },
     fireworks: {
       openDesigner: () => options.fireworks.openDesigner(),
@@ -209,7 +209,7 @@ export type DebugApiOptions = {
   teleport: (x: number, z: number) => boolean;
   focus: (x: number, z: number, zoom?: number) => boolean;
   /** 年份群岛乘车控制器（T4b-c4：MiniCityApp 接线注入，_mini.transit 消费）。 */
-  transit: TransitRideController;
+  transit: TransitRideController | null;
   fireworks: {
     openDesigner: () => void;
     startShow: () => void;
