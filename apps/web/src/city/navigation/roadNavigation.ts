@@ -31,6 +31,8 @@ export interface RoadNavigationOptions {
   /** 年份群岛（T3）：8 镇中心作为 bounds 外扩锚点（不是路网节点——T4 桥
    *  节点接入前，玩家传送/飞抵后的自由行走不被 WORLD_BOUNDS 钳回主城）。 */
   yearTownAnchors?: readonly Coord2[];
+  /** 仅有平面城区时使用显式外框，不将可走区域再外扩到地表以外。 */
+  worldBounds?: { minX: number; maxX: number; minZ: number; maxZ: number };
   cityLimit: number;
   getBuildings: () => readonly { group: THREE.Object3D }[];
 }
@@ -100,7 +102,7 @@ export function createRoadNavigationSystem(options: RoadNavigationOptions) {
   const WEST_BEACH = options.westBeach;
   const YEAR_TOWN_ANCHORS = options.yearTownAnchors ?? [];
   const allExtraNodes = [...ECHO_OBSERVATORY_AREA.roadNodes, ...NORTH_DISTRICT_AREA.roadNodes, ...MEADOW_TRAIL.roadNodes, ...TRANSIT.roadNodes];
-  const WORLD_BOUNDS = {
+  const WORLD_BOUNDS = options.worldBounds ?? {
     minX: Math.min(-CITY_LIMIT, ...allExtraNodes.map(([x]) => x), ...YEAR_TOWN_ANCHORS.map(([x]) => x)) - 8,
     maxX: Math.max(CITY_LIMIT, ...allExtraNodes.map(([x]) => x), ...YEAR_TOWN_ANCHORS.map(([x]) => x)) + 8,
     minZ: Math.min(-CITY_LIMIT, ...allExtraNodes.map(([,z]) => z), ...YEAR_TOWN_ANCHORS.map(([,z]) => z)) - 8,
@@ -198,9 +200,16 @@ export function createRoadNavigationSystem(options: RoadNavigationOptions) {
     });
   }
 
+  function outsideWorld(x: number, z: number): boolean {
+    return x < WORLD_BOUNDS.minX || x > WORLD_BOUNDS.maxX || z < WORLD_BOUNDS.minZ || z > WORLD_BOUNDS.maxZ;
+  }
+
   function buildRoadPath(from: THREE.Vector3, rawTarget: THREE.Vector3): THREE.Vector3[] {
+    // 点击地面走的是独立寻路流程，不经过手动移动的 resolveMovement 钳制。
+    if (options.worldBounds && outsideWorld(rawTarget.x, rawTarget.z)) return [];
     const start=roadEntry(from);
     const end=roadEntry(rawTarget);
+    if (options.worldBounds && (outsideWorld(start.x, start.z) || outsideWorld(end.x, end.z))) return [];
     const graph=getRoadGraph();
     const sNode=connectToGrid(start,graph);
     const eNode=connectToGrid(end,graph);
@@ -417,7 +426,7 @@ export function createRoadNavigationSystem(options: RoadNavigationOptions) {
   const DEEP_TERRAIN_Z_GATE = -85.5;
 
   function positionBlocked(x: number,z: number): boolean {
-    if(x<WORLD_BOUNDS.minX||x>WORLD_BOUNDS.maxX||z<WORLD_BOUNDS.minZ||z>WORLD_BOUNDS.maxZ) return true;
+    if(outsideWorld(x,z)) return true;
     if(x*x+z*z < FOUNTAIN_CLEAR*FOUNTAIN_CLEAR) return true;
     if(WEST_BEACH && x<WEST_BEACH.deepWaterX && z>=WEST_BEACH.minZ && z<=WEST_BEACH.maxZ) return true;
     if(archipelagoWaterBlocked(x,z)) return true;
@@ -733,6 +742,7 @@ export function createRoadNavigationSystem(options: RoadNavigationOptions) {
 
   return {
     fountainClear: FOUNTAIN_CLEAR,
+    outsideWorld,
     buildRoadPath,
     buildingRoadEntry,
     pointInAnyBuilding,

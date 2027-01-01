@@ -25,6 +25,7 @@ test('constructed decorations use the city weather materials across creation and
   stubCityWebSocket(page, { user: 'weather-builder', unlockedBuildings: ['commons'] });
   await page.route('**/town-api/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/scene-mode')) return route.fulfill({ json: { minimal: false } });
     if (path.endsWith('/city/config')) return route.fulfill({ json: config });
     if (path.endsWith('/city/state')) return route.fulfill({ json: state });
     if (path.endsWith('/telemetry/event')) return route.fulfill({ status: 204, body: '' });
@@ -110,6 +111,7 @@ test('88 constructed lamps keep their globes and a bounded night light budget', 
   stubCityWebSocket(page, { user: 'lamp-tester', unlockedBuildings: ['commons'] });
   await page.route('**/town-api/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/scene-mode')) return route.fulfill({ json: { minimal: false } });
     if (path.endsWith('/city/config')) return route.fulfill({ status: 200, json: config });
     if (path.endsWith('/city/state')) return route.fulfill({ status: 200, json: state });
     if (path.endsWith('/telemetry/event')) return route.fulfill({ status: 204, body: '' });
@@ -224,6 +226,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 844, height: 390 
       stubCityWebSocket(page, { user: 'decoration-tester', unlockedBuildings: ['commons'] });
       await page.route('**/town-api/**', async (route) => {
         const path = new URL(route.request().url()).pathname;
+        if (path.endsWith('/scene-mode')) return route.fulfill({ json: { minimal: false } });
         if (path.endsWith('/city/config')) return route.fulfill({ status: 200, json: config });
         if (path.endsWith('/city/state')) return route.fulfill({ status: 200, json: state });
         if (path.endsWith('/telemetry/event')) return route.fulfill({ status: 204, body: '' });

@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { stubCityWebSocket, waitForCityReady } from './helpers';
+import { stubCityWebSocket, stubFullScene, waitForCityReady } from './helpers';
+
+test.beforeEach(async ({ page }) => stubFullScene(page));
 
 // 乘坐交通冒烟（T7，GOAL#3）：站牌 interact → 10 站目的地面板 → 选邻镇发车
 // → riding 推进 → 到站落点。走真实 UI 入口（interactInterestPoint 是用户点

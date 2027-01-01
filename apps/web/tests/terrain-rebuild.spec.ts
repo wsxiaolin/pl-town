@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { PNG } from 'pngjs';
-import { seedCityStorage, stubCityWebSocket } from './helpers';
+import { seedCityStorage, stubCityWebSocket, stubFullScene } from './helpers';
 
 // Vulkan stalls on this container's software GPU; use ANGLE's GL SwiftShader.
 test.use({ launchOptions: { args: [
@@ -19,6 +19,7 @@ for (const viewport of [
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
     stubCityWebSocket(page);
+    await stubFullScene(page);
     await seedCityStorage(page, 'terrain-review');
     // Town time advances one game hour per real minute; :12 maps to noon.
     await page.clock.setFixedTime(new Date('2026-10-15T12:12:00+08:00'));

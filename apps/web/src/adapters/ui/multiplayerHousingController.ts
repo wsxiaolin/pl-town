@@ -16,10 +16,10 @@ const BUILDING_REJECTION_MESSAGES: Readonly<Record<string, string>> = {
 };
 
 interface RemotePlayer {
-  mesh: THREE.Group;
+  profile: Omit<NetUser, 'position'>;
+  mesh?: THREE.Group;
   target: THREE.Vector3;
   rotation: number;
-  nickname: string;
 }
 
 interface HousePanelState {
@@ -39,6 +39,7 @@ export interface MultiplayerHousingOptions {
   showUnlockToast: (message: string) => void;
   movePlayerTo: (target: THREE.Vector3) => void;
   pointInAnyBuilding: (x: number, z: number) => boolean;
+  outsideWorld?: (x: number, z: number) => boolean;
   fountainClear: number;
   getMapIconsBuilt: () => boolean;
   /** Project a residence's world position onto the ACTIVE map page (percent
@@ -74,9 +75,7 @@ export function createMultiplayerHousingController(options: MultiplayerHousingOp
   const { openWorksPanel } = communityPanels;
   let multiplayer: MultiplayerClient | null = null;
   const remotePlayers = new Map<string, RemotePlayer>();
-  const verifiedIds = new Set<string>();
   let lastNetworkPosition = 0;
-  let onlinePlayers: NetUser[] = [];
   let currentHouses: House[] = [];
   let currentHousingRequests: HousingRequest[] = [];
   let selectedResidenceId: string | null = null;
@@ -235,15 +234,15 @@ export function createMultiplayerHousingController(options: MultiplayerHousingOp
         }
       },
       connected: (user, players, houses) => {
-        verifiedIds.clear();
-        [user, ...players].forEach((player) => { if (player.verified) verifiedIds.add(player.id); });
         getLoginGate()?.onAuthorized(user);
-        onlinePlayers = players.filter((player) => player.id !== user.id);
         const owner = document.getElementById('phoneOwner');
         if (owner) renderVerifiedName(owner, user.nickname, Boolean(user.verified), { suffix: ' 的手机' });
         const cursor = getCursorChar();
         if (cursor) {
-          const unsafe = Math.hypot(user.position.x, user.position.z) < FOUNTAIN_CLEAR || pointInAnyBuilding(user.position.x, user.position.z);
+          // 切到极简世界后，完整模式留在海岛或山外的旧坐标不能直接恢复。
+          const unsafe = options.outsideWorld?.(user.position.x, user.position.z)
+            || Math.hypot(user.position.x, user.position.z) < FOUNTAIN_CLEAR
+            || pointInAnyBuilding(user.position.x, user.position.z);
           if (unsafe) {
             cursor.position.set(0, 0, -6);
             multiplayer?.position({ x: 0, y: 0, z: -6, rotation: 0 });
@@ -254,28 +253,29 @@ export function createMultiplayerHousingController(options: MultiplayerHousingOp
             cursor.rotation.y = user.position.rotation ?? 0;
           }
         }
-        players.forEach(addRemotePlayer);
+        // hello 是完整快照：重连期间可能漏掉离开事件，同一 ID 以最后一条为准。
+        const roster = new Map(players.map((player) => [player.id, player] as const));
+        roster.delete(user.id);
+        for (const id of remotePlayers.keys()) if (!roster.has(id)) removeRemotePlayer(id);
+        roster.forEach(upsertRemotePlayer);
         renderHouseList(houses);
-        updateOnlineCount(players.length);
+        updateOnlineCount();
         requestChatHistory();
       },
-      playerJoined: (player) => { if (player.verified) verifiedIds.add(player.id); else verifiedIds.delete(player.id); onlinePlayers = [...onlinePlayers.filter((item) => item.id !== player.id), player]; addRemotePlayer(player); updateOnlineCount(remotePlayers.size + 1); },
-      // A remote resident renamed the 居民证 or earned the certification badge.
-      playerUpdated: (player) => {
-        // Never fold our own update back into the remote roster; the local user
-        // is kept out of `onlinePlayers` (see the hello handler).
-        if (player.id === multiplayer?.user?.id) return;
-        if (player.verified) verifiedIds.add(player.id); else verifiedIds.delete(player.id);
-        onlinePlayers = [...onlinePlayers.filter((item) => item.id !== player.id), player];
-        const remote = remotePlayers.get(player.id);
-        if (remote) remote.nickname = player.nickname;
+      playerJoined: (player) => { upsertRemotePlayer(player); updateOnlineCount(); },
+      playerUpdated: ({ position, ...profile }) => {
+        const remote = remotePlayers.get(profile.id);
+        if (!remote) return;
+        remote.profile = profile;
+        // 完整模式仍只更新资料；极简模式还要按随消息下发的位置更新可见性。
+        if (options.outsideWorld) syncRemotePosition(remote, position);
       },
       playerMoved: (id, position) => {
         const remote = remotePlayers.get(id);
-        if (remote) { remote.target.set(position.x, position.y, position.z); remote.rotation = position.rotation ?? remote.rotation; }
+        if (remote) syncRemotePosition(remote, position);
       },
-      playerLeft: (id) => { verifiedIds.delete(id); onlinePlayers = onlinePlayers.filter((player) => player.id !== id); removeRemotePlayer(id); updateOnlineCount(Math.max(1, remotePlayers.size + 1)); },
-      chat: (message) => appendChat(message.messageId, message.nickname, message.text, message.userId === multiplayer?.user?.id, verifiedIds.has(message.userId)),
+      playerLeft: (id) => { removeRemotePlayer(id); updateOnlineCount(); },
+      chat: (message) => appendChat(message.messageId, message.nickname, message.text, message.userId === multiplayer?.user?.id, isVerified(message.userId)),
       chatHistory: (messages) => {
         chatHistoryLoaded = true;
         chatHistoryRequested = false;
@@ -291,7 +291,7 @@ export function createMultiplayerHousingController(options: MultiplayerHousingOp
         // The snapshot is authoritative for everything at or below its max id:
         // replace so the newest 100 messages cannot duplicate.
         log.replaceChildren();
-        messages.forEach((message) => appendChat(message.messageId, message.nickname, message.text, message.userId === multiplayer?.user?.id, verifiedIds.has(message.userId), true));
+        messages.forEach((message) => appendChat(message.messageId, message.nickname, message.text, message.userId === multiplayer?.user?.id, isVerified(message.userId), true));
         newerRows.forEach((row) => log.appendChild(row));
         log.scrollTop = log.scrollHeight;
       },
@@ -334,37 +334,58 @@ export function createMultiplayerHousingController(options: MultiplayerHousingOp
     multiplayer.connect();
   }
   
-  function updateOnlineCount(count: number) {
+  function updateOnlineCount() {
     const el = document.getElementById('onlineCount');
-    if (el) el.textContent = `${Math.max(0, count)} 人在线`;
+    if (el) el.textContent = `${remotePlayers.size + 1} 人在线`;
   }
-  
-  function addRemotePlayer(player: NetUser) {
-    if (!player?.id || player.id === multiplayer?.user?.id || remotePlayers.has(player.id)) return;
-    const mesh = makeCharacter(0xF0C18A, 0xC45A4A);
-    mesh.position.set(player.position.x, player.position.y, player.position.z);
-    mesh.rotation.y = player.position.rotation ?? 0;
-    mesh.userData.remotePlayerId = player.id;
-    scene.add(mesh);
-    remotePlayers.set(player.id, { mesh, target: new THREE.Vector3(player.position.x, player.position.y, player.position.z), rotation: player.position.rotation ?? 0, nickname: player.nickname });
+
+  function isVerified(id: string) {
+    const user = multiplayer?.user;
+    return Boolean(user && user.id === id ? user.verified : remotePlayers.get(id)?.profile.verified);
   }
-  
+
+  function upsertRemotePlayer({ position, ...profile }: NetUser) {
+    if (!profile.id || profile.id === multiplayer?.user?.id) return;
+    let remote = remotePlayers.get(profile.id);
+    if (!remote) {
+      remote = { profile, target: new THREE.Vector3(), rotation: 0 };
+      remotePlayers.set(profile.id, remote);
+    } else {
+      remote.profile = profile;
+    }
+    syncRemotePosition(remote, position, true);
+  }
+
+  function syncRemotePosition(remote: RemotePlayer, position: NetUser['position'], snap = false) {
+    remote.target.set(position.x, position.y, position.z);
+    remote.rotation = position.rotation ?? remote.rotation;
+    // 越界只脱离场景，在线资料和最新朝向仍保留；首次进入范围才创建模型。
+    if (options.outsideWorld?.(position.x, position.z)) {
+      if (remote.mesh?.parent) scene.remove(remote.mesh);
+      return;
+    }
+    if (!remote.mesh) {
+      remote.mesh = makeCharacter(0xF0C18A, 0xC45A4A);
+      remote.mesh.userData.remotePlayerId = remote.profile.id;
+    }
+    const mesh = remote.mesh;
+    if (snap || !mesh.parent) {
+      mesh.position.copy(remote.target);
+      mesh.rotation.y = remote.rotation;
+    }
+    if (!mesh.parent) scene.add(mesh);
+  }
+
   function removeRemotePlayer(id: string) {
-    const remote = remotePlayers.get(id);
-    if (!remote) return;
-    scene.remove(remote.mesh);
-    remote.mesh.traverse((object) => {
-      const mesh = object as THREE.Mesh;
-      if (mesh.geometry) mesh.geometry.dispose();
-      const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
-      if (Array.isArray(material)) material.forEach((m) => m.dispose());
-      else material?.dispose();
-    });
+    const group = remotePlayers.get(id)?.mesh;
     remotePlayers.delete(id);
+    // 角色几何和材质由 ResourcePool 与 npcSystem 共享管理，离开时只移除实例。
+    if (group?.parent) scene.remove(group);
   }
-  
+
   function updateRemotePlayers(delta: number) {
     for (const remote of remotePlayers.values()) {
+      if (!remote.mesh?.parent) continue;
       remote.mesh.position.lerp(remote.target, Math.min(1, delta * 12));
       remote.mesh.rotation.y += Math.atan2(Math.sin(remote.rotation - remote.mesh.rotation.y), Math.cos(remote.rotation - remote.mesh.rotation.y)) * Math.min(1, delta * 12);
     }
@@ -588,7 +609,8 @@ export function createMultiplayerHousingController(options: MultiplayerHousingOp
       requestAnimationFrame(() => input.focus());
     } else if (mode === 'invite') {
       panel.appendChild(panelTitle('邀请在线居民入住'));
-      const candidates = onlinePlayers.filter((player) => !houses.some((item) => item.members.some((member) => member.userId === player.id)));
+      const candidates = Array.from(remotePlayers.values(), (remote) => remote.profile)
+        .filter((player) => !houses.some((item) => item.members.some((member) => member.userId === player.id)));
       const box = document.createElement('div'); box.className = 'hc-candidates';
       if (!candidates.length) {
         const empty = document.createElement('p'); empty.className = 'hc-person-empty'; empty.textContent = '当前没有可邀请的在线居民。'; box.appendChild(empty);
@@ -762,7 +784,7 @@ export function createMultiplayerHousingController(options: MultiplayerHousingOp
   function destroy() {
     multiplayer?.close();
     multiplayer = null;
-    remotePlayers.clear();
+    for (const id of remotePlayers.keys()) removeRemotePlayer(id);
     progression.destroy();
   }
 

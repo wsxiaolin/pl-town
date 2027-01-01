@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
-import { seedCityStorage, waitForCityBooted } from './helpers';
+import { seedCityStorage, stubFullScene, waitForCityBooted } from './helpers';
+
+test.beforeEach(async ({ page }) => stubFullScene(page));
 
 function stubIceProgression(page: Page): void {
   void page.addInitScript(() => {

@@ -35,11 +35,9 @@ export function createCityInteractionWiring(options: CityInteractionWiringOption
   }
 
   function openNpcDialog(npc: Npc) {
-    const router = options.getStoryRouter();
-    if (!router) return;
     const cursor = options.getCursorChar();
     routeNpcDialog(
-      router,
+      options.getStoryRouter(),
       options.getCityDialogs(),
       npc.profile.id,
       () => options.getCityDialogs()?.openNpc(npc as NpcEntityLike, cursor ? { x: cursor.position.x, z: cursor.position.z } : undefined),

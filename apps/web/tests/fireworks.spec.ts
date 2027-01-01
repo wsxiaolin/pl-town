@@ -102,6 +102,7 @@ async function seed(page: Page, user?: string): Promise<void> {
   };
   await page.route('**/town-api/**', (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/scene-mode')) return route.fulfill({ json: { minimal: false } });
     if (path.endsWith('/city/config')) return route.fulfill({ json: config });
     if (path.endsWith('/city/state')) return route.fulfill({ json: state });
     if (path.endsWith('/city/votes')) return route.fulfill({ json: { epoch: state.epoch, projectIds: [] } });

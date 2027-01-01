@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ResourcePool } from '../core/ResourcePool';
-import { CAMERA_OFFSET, CITY_CONFIG, CITY_LIMIT, ECHO_OBSERVATORY_AREA } from './data/cityConfig';
+import { CAMERA_OFFSET, CITY_CONFIG, CITY_LIMIT, CITY_ONLY_BOUNDS, ECHO_OBSERVATORY_AREA } from './data/cityConfig';
 import { BUILDING_DEFS, BUILDING_CONTENT } from './data/buildings';
 import { MUSIC_HALL_LYRICS } from './data/musicHallLyrics';
 import { MEMORIAL_ROSTER } from './data/memorialRoster';
@@ -22,6 +22,7 @@ import type { Npc } from './npcSystem';
 import type { SceneInterestPointId } from '../rendering/sceneInterestPoints';
 import { createSceneInterestPointController } from './sceneInterestPointController';
 import { initStoryTaskGuideWiring } from './storyTaskGuideWiring';
+import { disposeStoryTaskGuide } from '../adapters/ui/storyTaskGuide';
 import { createYearTownWiring } from './yearTownWiring';
 import { mergeBuildingContent } from './yearTownBuildings';
 import type { YearTownPanelController } from '../adapters/ui/yearTownPanelController';
@@ -56,6 +57,7 @@ import { scheduleGenshinIdlePrefetch } from './genshin/genshinInstituteControlle
 import { isCatDeathCGVisible } from '../adapters/ui/iceKing/catDeathCGController';
 import { createIceKingFeatureExperience } from './iceKing/createIceKingFeatureExperience';
 import { createIceKingBuildingFeature } from './iceKing/createIceKingBuildingFeature';
+import { ICE_KING_BUILDING_ID } from '../gameplay/content/stories/iceKing/iceKingContent';
 import { createBuildingFeatureRegistry } from './buildingFeatures/buildingFeatureRegistry';
 import { createWeatherEffect } from '../rendering/weatherEffect';
 import { createNavigationTargetMarker } from '../rendering/navigationTargetMarker';
@@ -63,7 +65,7 @@ import { createBuildingAvailability, storyLockedBuildingIds } from './buildingAv
 import { isConstructionPending } from './cityGovernanceClient';
 import { applyStoryLockedBuildingPresentation, restoreStoryLockedBuildingPresentation } from './storyLockedBuildingPresentation';
 import { addCityLighting, createCityOrthographicCamera, createCityScene, createCityWebRenderer } from './citySceneBootstrap';
-import { createStoryOrchestration, routeNpcDialog, type StoryOrchestration } from './storyOrchestration';
+import { createStoryOrchestration, type StoryOrchestration } from './storyOrchestration';
 import { createCityGraphics } from './cityGraphics';
 import { createCityViewControls } from './cityViewControls';
 import { createNpcDistrictFilter } from './npcDistrictFilter';
@@ -131,7 +133,7 @@ function applyWorldCatalog(catalog: { globallyUnlockedBuildings?: readonly strin
   if (toUnlock.length > 0 || toLock.length > 0) mapController?.invalidateShot('scene');
 }
 let cityDialogs: CityDialogController | null = null;
-let stories: StoryOrchestration;
+let stories: StoryOrchestration | null = null;
 let mapController: ReturnType<typeof createMapController>;
 let account: ReturnType<typeof createAccountSessionController>;
 let loginController: ReturnType<typeof createAccountSessionController>['loginController'];
@@ -161,10 +163,6 @@ let sceneInterestPointController: SceneInterestPointController | null = null;
 let iceKingFeature: ReturnType<typeof createIceKingFeatureExperience> | null = null;
 let paintingAiCanvas: ReturnType<typeof createPaintingAiCanvasController> | null = null;
 const buildingFeatureRegistry = createBuildingFeatureRegistry();
-buildingFeatureRegistry.register(createIceKingBuildingFeature({
-  getSanctum: () => iceKingFeature?.sanctum ?? null,
-  showLocked: () => showUnlockToast('皇冠建筑已经无法再次进入'),
-}));
 // 烟花玩法装配件：烟花铺 → 设计台；海边观景台 → 云上烟花秀（见 fireworksPlaykit）。
 let fireworksPlaykit: FireworksPlaykit | null = null;
 let weatherEffect: ReturnType<typeof createWeatherEffect> | null = null;
@@ -226,7 +224,7 @@ const {
   getCursorChar: () => cursorChar,
   getBuildings: () => buildings,
   getSceneInterestPoints: () => sceneInterestPoints,
-  getEchoStoryController: () => stories?.echo,
+  getEchoStoryController: () => stories?.echo ?? null,
   getCityDialogs: () => cityDialogs,
   getConfig: () => CONFIG,
   isBuildingUnavailable: availability.isBuildingUnavailable,
@@ -257,11 +255,10 @@ const {
 
 const sceneAnimations = createSceneAnimations({ getBuildings: () => buildings, reduced: REDUCED });
 
-let yearTownPanel: YearTownPanelController | undefined; // 面板在 init 内就绪，yearTown 走惰性 getter
-const yearTown = createYearTownWiring({ document, getSignal: () => lifecycle.signal, cityLimit: CITY_LIMIT, getPanel: () => yearTownPanel,
-  getCursorChar: () => cursorChar, getDialogs: () => cityDialogs, getMap: () => mapController, clearPlayerPath: () => view.clearPlayerPath(), showToast: showUnlockToast });
+let yearTownPanel: YearTownPanelController | undefined;
+let transitRide: ReturnType<typeof createYearTownWiring>['transitRide'] | null = null;
 
-const { frameLoop, roadNavigation, burnCityEffect } = createCityRuntimeInfraWiring({
+const { frameLoop, createRoadNavigation, burnCityEffect } = createCityRuntimeInfraWiring({
   onFirstRender: () => entranceGate.flush(),
   getRenderer: () => renderer,
   getScene: () => scene,
@@ -283,17 +280,15 @@ const { frameLoop, roadNavigation, burnCityEffect } = createCityRuntimeInfraWiri
   isFullscreenCinematicVisible: isCatDeathCGVisible,
   getCursorChar: () => cursorChar,
   getCityDialogs: () => cityDialogs,
-  getBeachEncounterActive: () => Boolean(cityDialogs?.isOpen()),
+  getBeachEncounterActive: isMinimalScene,
   getSpecialInterior: () => iceKingFeature?.sanctum.isActive() ? iceKingFeature.sanctum : null,
-  updateTransitRide: (delta) => yearTown.transitRide.update(delta),
+  updateTransitRide: (delta) => transitRide?.update(delta),
   updateWeather: (delta) => weatherEffect?.update(delta),
   updateFireworks: (delta, elapsed) => fireworksPlaykit?.update(delta, elapsed),
   getLastFrameTime: () => lastFrameTime,
   setLastFrameTime: (value) => { lastFrameTime = value; },
   npcYieldToPlayer: (npc) => npcSystem.npcYieldToPlayer(npc),
   isStoryLockedBuilding: availability.isStoryLocked,
-  yearTownAnchors: yearTown.anchors,
-  transit: yearTown.transit,
   reduced: REDUCED,
 });
 
@@ -321,7 +316,7 @@ const {
   openGovernancePanel: openCityGovernancePanel,
   isBuildingUnavailable: availability.isBuildingUnavailable,
   getMultiplayerHousing: () => multiplayerHousing,
-  getStoryRouter: () => stories?.router,
+  getStoryRouter: () => stories?.router ?? null,
   getStatsPanelController: () => statsPanelController,
   getCommunityPanels: () => communityPanels,
   getWriterCatalogController: () => writerCatalogController,
@@ -344,7 +339,7 @@ const { eventBindings } = createCityEventBindingsWiring({
   },
   consumeSuppressedCanvasClick: () => cameraPanController?.consumeSuppressedClick() ?? false,
   onViewInteraction: () => cameraPanController?.notifyViewInteraction(),
-  clamp: roadNavigation.clamp,
+  clamp: THREE.MathUtils.clamp,
   getCameraZoom: () => view.getZoom(),
   setCameraZoom: (value) => view.setZoom(value),
   updateCameraProjection: (zoom) => view.updateProjection(zoom),
@@ -382,6 +377,14 @@ function awardDirectAchievement(id: string, name: string) {
 }
 
 function init() {
+  const minimal = isMinimalScene();
+  const yearTown = minimal ? null : createYearTownWiring({
+    document, getSignal: () => lifecycle.signal, cityLimit: CITY_LIMIT, getPanel: () => yearTownPanel,
+    getCursorChar: () => cursorChar, getDialogs: () => cityDialogs, getMap: () => mapController,
+    clearPlayerPath: () => view.clearPlayerPath(), showToast: showUnlockToast,
+  });
+  transitRide = yearTown?.transitRide ?? null;
+  const roadNavigation = createRoadNavigation(yearTown);
   themeClock.resetSession(); graphics.weather.set(graphics.weather.get());
   renderer = createCityWebRenderer();
   cameraController = createCameraController({
@@ -442,9 +445,9 @@ function init() {
     },
     getMapShotsReady: () => mapController?.shotsReady() ?? { main: false, north: false, archipelago: false },
     getMapShotsPreloadSettled: () => mapController?.shotsPreloadSettled() ?? true,
-    teleport: devTeleport,
-    focus: devFocus,
-    transit: yearTown.transitRide,
+    teleport: (x, z) => (!minimal || !roadNavigation.outsideWorld(x, z)) && devTeleport(x, z),
+    focus: (x, z, zoom) => (!minimal || !roadNavigation.outsideWorld(x, z)) && devFocus(x, z, zoom),
+    transit: transitRide,
     fireworks: fireworksDebug,
   });
   addCityLighting(scene, MOBILE, isNight);
@@ -483,7 +486,7 @@ function init() {
     isStoryLocked: availability.isStoryLocked,
     interactOrWalk: (building) => interactionPointer.interactOrWalk(building),
     onModelsLoaded: () => buildingDamageController?.applyPersisted(),
-    onConstructionChanged: () => mapController?.invalidateShot(), bindTransitVehicles: yearTown.bindTransitVehicles,
+    onConstructionChanged: () => mapController?.invalidateShot(), bindTransitVehicles: yearTown?.bindTransitVehicles,
   });
   worldDecorations = world.worldDecorations;
   npcSystem = world.npcSystem;
@@ -503,6 +506,7 @@ function init() {
   multiplayerHousing = createMultiplayerHousingController({
     scene, signal: lifecycle.signal, residences, getCursorChar: () => cursorChar,
     makeCharacter: (head, body) => npcSystem.makeCharacter(head, body), showLoginEntry: () => loginController?.showLoginEntry(), showLoginOverlay: () => loginController?.showLogin(), showUnlockToast, movePlayerTo: (target) => playerController?.moveTo(target), pointInAnyBuilding: roadNavigation.pointInAnyBuilding,
+    outsideWorld: minimal ? roadNavigation.outsideWorld : undefined,
     fountainClear: roadNavigation.fountainClear, getMapIconsBuilt: () => Boolean(mapController?.areIconsBuilt()),
     // 标签位置跟随当前打开的那一页地图（主城/星语北城），不在当前页的
     // 住宅返回 null、不渲染标签。
@@ -529,12 +533,13 @@ function init() {
     unlockTiers: UNLOCK_TIERS,
     showToast: showUnlockToast,
   });
-  initStoryTaskGuideWiring({
+  // 剧情控制器会在构造时恢复存档、注册监听并启动轮询，极简模式不装配整条链。
+  if (!minimal) initStoryTaskGuideWiring({
     document,
     isConstructionPending,
     showToast: showUnlockToast,
     getBuildings: () => buildings,
-    getEchoController: () => stories.echo,
+    getEchoController: () => stories?.echo ?? null,
     getCursor: () => cursorChar,
     getNpcPosition: (npcId) => {
       const profile = NPC_PROFILES.find((npc) => npc.id === npcId);
@@ -543,7 +548,7 @@ function init() {
     },
     setCameraTarget: (x, z, instant) => view.setTarget(x, z, instant),
   });
-  stories = createStoryOrchestration({
+  stories = minimal ? null : createStoryOrchestration({
     echo: {
       consumeItem: (itemId, quantity) => { void multiplayerHousing?.progression.consumeItem(itemId, quantity); },
       getCursor: () => cursorChar ? { position: cursorChar.position, rotation: cursorChar.rotation, visible: cursorChar.visible } : null,
@@ -566,7 +571,7 @@ function init() {
     zoo: { getPlayerPosition: () => cursorChar ? { x: cursorChar.position.x, z: cursorChar.position.z } : null, getDialogs: () => cityDialogs },
     chatRuins: { claimReward: (rewardId) => multiplayerHousing?.progression.claimReward(rewardId) ?? false, hasItem: (itemId) => (multiplayerHousing?.progression.getProgress().inventory[itemId] ?? 0) > 0, getPlayerPosition: () => cursorChar ? { x: cursorChar.position.x, z: cursorChar.position.z } : null, getDialogs: () => cityDialogs },
   });
-  stories.setupEcho(scene);
+  stories?.setupEcho(scene);
   mapController = createMapController({
     document,
     getScene: () => scene,
@@ -584,20 +589,19 @@ function init() {
     renderMapHouseTags: () => multiplayerHousing.renderMapHouseTags(),
     openResidence: () => undefined,
     // T3a 海图页：8 镇标记（label/tagline/主题色/落位直出 towns 常量）。
-    getTownMarkers: () => yearTown.markers,
+    getTownMarkers: () => yearTown?.markers ?? [],
   });
   mapController.setup(lifecycle.signal);
   movementInputController = createMovementInputController({
     document, window, signal: lifecycle.signal,
-    onManualStart: () => { view.clearPlayerPath(); interactionPointer.clearPending(); view.clearNavigationTarget(); yearTown.transitRide.cancel(); },
+    onManualStart: () => { view.clearPlayerPath(); interactionPointer.clearPending(); view.clearNavigationTarget(); transitRide?.cancel(); },
     isUiModalOpen: isCityGovernancePanelOpen,
   });
   cameraPanController = createCameraPanController({
     canvas: document.getElementById('c') as HTMLElement, document, window, signal: lifecycle.signal,
     getCamera: () => camera, getCameraTarget: () => view.cameraTarget,
     getPlayerPosition: () => cursorChar?.position ?? null, cityLimit: CITY_LIMIT,
-    // T3a 年份群岛：平移域=主城 ±CITY_LIMIT 与 8 镇滩域的并集（相机可拖到远岛）。
-    panBounds: yearTown.panBounds,
+    panBounds: yearTown?.panBounds ?? CITY_ONLY_BOUNDS,
     setCameraTarget: (x, z, instant) => view.setTarget(x, z, instant), stopCameraMotion: () => cameraController?.stop(),
     isBlocked: () => view.isCinematic() || Boolean(mapController?.isOpen())
       || Boolean(cityDialogs?.isOpen()) || isCityGovernancePanelOpen() || Boolean(stories?.echo.isInteriorView()),
@@ -667,9 +671,21 @@ function init() {
     unlockedAchievements: () => multiplayerHousing.progression.getProgress().achievements,
     unlockTiers: UNLOCK_TIERS,
   });
+  const buildingContent = mergeBuildingContent(BUILDING_CONTENT, yearTown?.buildingContent ?? {});
+  if (minimal) {
+    // 皇冠仍可查看普通建筑详情，但不显示通往未装配圣所的剧情选项。
+    const crown = buildingContent[ICE_KING_BUILDING_ID];
+    if (crown) buildingContent[ICE_KING_BUILDING_ID] = { ...crown, dialogTree: undefined };
+  } else {
+    const unregister = buildingFeatureRegistry.register(createIceKingBuildingFeature({
+      getSanctum: () => iceKingFeature?.sanctum ?? null,
+      showLocked: () => showUnlockToast('皇冠建筑已经无法再次进入'),
+    }));
+    lifecycle.signal.addEventListener('abort', unregister, { once: true });
+  }
   cityDialogs = createCityDialogController({
     document,
-    buildingContent: mergeBuildingContent(BUILDING_CONTENT, yearTown.buildingContent), // T6R-b1 铭牌合流 + b3 档案馆/总目塔目录入口（无内容键落兜底）
+    buildingContent,
     isConstructionPending,
     getQuestAction: (npcId) => questRuntime.getNpcAction(npcId, readQuestProgressView(multiplayerHousing)),
     performQuestAction: (action, at) => questRuntime.performNpcAction(action, at),
@@ -680,7 +696,7 @@ function init() {
       if (action.startsWith('open-url:')) window.location.href = action.slice(9);
       if (action === 'certify') certifyController?.show();
       if (action.startsWith('achievement:')) { const achievement = ACHIEVEMENTS.find((entry) => entry.id === action.slice(12)); if (achievement) awardDirectAchievement(achievement.id, achievement.name); } // 紧凑化：为 b3 路由让行（源码行数门 ≤1000）
-      if (!yearTown.handleDialogueAction(action)) buildingFeatureRegistry.handleDialogueAction(action, 'city-dialog'); // T6R-b2/b3：正文抽屉与目录入口由年份镇接线优先消费
+      if (!yearTown?.handleDialogueAction(action)) buildingFeatureRegistry.handleDialogueAction(action, 'city-dialog'); // T6R-b2/b3：正文抽屉与目录入口由年份镇接线优先消费
     },
     pauseNpcs: () => npcSystem.pauseNpcs(),
     resumeNpcs: () => npcSystem.resumeNpcs(),
@@ -702,7 +718,7 @@ function init() {
   });
   graphics.setWeatherVisual(weatherEffect);
   weatherEffect.set(graphics.weather.get());
-  fireworksPlaykit = isMinimalScene() ? null : createFireworksPlaykit({
+  fireworksPlaykit = minimal ? null : createFireworksPlaykit({
     scene, view, camera: cameraController, movement: movementInputController, decorHelpers: graphics.mesh, document,
     getViewportHeight: () => renderer.domElement.height, getIsNight: () => isNight, getDialogs: () => cityDialogs, signal: lifecycle.signal,
     getMultiplayer: () => multiplayerHousing, showToast: showUnlockToast, registry: buildingFeatureRegistry,
@@ -738,7 +754,7 @@ function init() {
     setWellPhaseVisual: (phase) => sceneInterestPoints?.setWellPhase(phase),
     setBeachEncounterPhase: (phase) => sceneInterestPoints?.setBeachEncounterPhase(phase),
   });
-  iceKingFeature = isMinimalScene() ? null : createIceKingFeatureExperience({
+  iceKingFeature = minimal ? null : createIceKingFeatureExperience({
     scene, makeCharacter: (head, body) => npcSystem.makeCharacter(head, body),
     makeMaterial: (parameters) => resources.material({ kind: 'ice-sanctum', ...parameters }, () => stdMat(parameters)),
     getCursor: () => cursorChar, dialogs: () => cityDialogs,
@@ -752,6 +768,7 @@ function init() {
     stopCameraFocus: () => cameraController?.stop(),
   });
   sceneInterestPointController = createSceneInterestPointController({
+    minimal,
     dialogs: cityDialogs,
     inventory: {
       isOnline: () => multiplayerHousing.progression.isOnline(),
@@ -763,8 +780,8 @@ function init() {
     },
     awardAchievement: awardDirectAchievement,
     showToast: showUnlockToast,
-    interactWithTransit: (id) => yearTown.interactTransit(id),
-    interactWithStory: (id) => !cityDialogs ? false : stories.echo.interactInterestPoint(id, cityDialogs) || stories.chatRuins.interactInterestPoint(id, cityDialogs),
+    interactWithTransit: (id) => yearTown?.interactTransit(id) ?? false,
+    interactWithStory: (id) => !stories || !cityDialogs ? false : stories.echo.interactInterestPoint(id, cityDialogs) || stories.chatRuins.interactInterestPoint(id, cityDialogs),
     interactWithFeature: (id) => iceKingFeature?.iceWall.interact(id) ?? false,
     setWellPhase: (phase) => iceHooks.setWellPhase(phase),
     setBeachEncounterPhase: (phase) => iceHooks.setBeachEncounterPhase(phase),
@@ -844,12 +861,15 @@ function disposeSession() {
   constructionScene = null;
   terrain?.dispose();
   terrain = null;
+  transitRide = null;
   scene?.clear();
   resources.dispose();
   buildingPlotTargets.length = 0;
   sceneInterestPoints = null;
   sceneInterestPointController = null;
   stories?.dispose();
+  stories = null;
+  disposeStoryTaskGuide();
 }
 
 /** Pre-compiles GPU programs and renders warm-up frames before the first

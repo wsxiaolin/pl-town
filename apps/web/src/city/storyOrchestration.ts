@@ -488,13 +488,13 @@ export function createStoryOrchestration(options: {
 export type StoryOrchestration = ReturnType<typeof createStoryOrchestration>;
 
 export function routeNpcDialog(
-  router: StoryOrchestration['router'],
+  router: StoryOrchestration['router'] | undefined,
   dialogs: CityDialogController | null,
   npcId: string,
   openDefault: () => void,
   onHandled: () => void,
 ): void {
-  const storyResult = dialogs ? router.routeNpc(npcId, dialogs) : 'unhandled';
+  const storyResult = dialogs && router ? router.routeNpc(npcId, dialogs) : 'unhandled';
   if (storyResult === 'handled') { onHandled(); return; }
   if (storyResult === 'blocked') return;
   openDefault();

@@ -24,6 +24,7 @@ async function stub(page: import('@playwright/test').Page, state: CityState): Pr
   stubCityWebSocket(page, { user: 'layout-tester', unlockedBuildings: ['commons'] });
   await page.route('**/town-api/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/scene-mode')) return route.fulfill({ json: { minimal: false } });
     if (path.endsWith('/city/config')) return route.fulfill({ status: 200, json: config() });
     if (path.endsWith('/city/state')) return route.fulfill({ status: 200, json: state });
     if (path.endsWith('/city/votes')) return route.fulfill({ status: 200, json: { epoch: state.epoch, projectIds: [] } });

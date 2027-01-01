@@ -1,7 +1,7 @@
 import { townApiFetch } from './townApi';
 
 const cacheKey = 'minicity.scene-mode';
-let minimal = false;
+let minimal = true;
 let reloadRequested = false;
 
 export const isMinimalScene = () => minimal;
@@ -11,7 +11,7 @@ function remember(value: boolean) {
 }
 
 export async function loadSceneMode(): Promise<void> {
-  try { minimal = sessionStorage.getItem(cacheKey) === 'true'; } catch { /* First visit or private storage. */ }
+  try { minimal = sessionStorage.getItem(cacheKey) !== 'false'; } catch { /* Storage may be disabled. */ }
   try {
     const response = await townApiFetch('/town-api/scene-mode', { cache: 'no-store', signal: AbortSignal.timeout(4000) });
     if (!response.ok) return;

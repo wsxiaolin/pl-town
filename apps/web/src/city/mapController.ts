@@ -136,15 +136,16 @@ const MAP_REGIONS: Record<MapRegionId, MapRegion> = Object.freeze({
   }),
 } satisfies { main: MapRegion; north: MapRegion; archipelago: MapRegion });
 
-function regionAt(x: number, z: number): MapRegion {
-  // Archipelago first: the main page's contains (z >= -40) also matches the
-  // islands, but the sea chart is the page the player actually stands on.
-  if (MAP_REGIONS.archipelago.contains(x, z)) return MAP_REGIONS.archipelago;
-  return MAP_REGIONS.north.contains(x, z) ? MAP_REGIONS.north : MAP_REGIONS.main;
-}
-
 export function createMapController(options: MapControllerOptions) {
   const view = options.document.defaultView ?? window;
+  const hasArchipelago = options.getTownMarkers().length > 0;
+  const regionIds = ATLAS_REGION_IDS.filter((id) => hasArchipelago || id !== 'archipelago');
+
+  function regionAt(x: number, z: number): MapRegion {
+    // The main page also contains the islands, so the sea chart takes priority when present.
+    if (hasArchipelago && MAP_REGIONS.archipelago.contains(x, z)) return MAP_REGIONS.archipelago;
+    return MAP_REGIONS.north.contains(x, z) ? MAP_REGIONS.north : MAP_REGIONS.main;
+  }
   let open = false;
   let activeRegion: MapRegion = MAP_REGIONS.main;
   const shotData: Record<MapRegionId, string | null> = { main: null, north: null, archipelago: null };
@@ -190,12 +191,12 @@ export function createMapController(options: MapControllerOptions) {
       .map((building) => `${building.id}:${options.isBuildingUnavailable(building) ? 0 : 1}`)
       .sort()
       .join(',');
-    return `${currentBuildId()}:${theme}:${daylight}:${buildings.length}:${available}:${availabilityDigest}`;
+    return `${currentBuildId()}:${regionIds.join(',')}:${theme}:${daylight}:${buildings.length}:${available}:${availabilityDigest}`;
   }
 
   function persistAtlasShots(): void {
     const shots: Partial<Record<MapRegionId, string>> = {};
-    for (const id of ATLAS_REGION_IDS) {
+    for (const id of regionIds) {
       if (shotData[id]) shots[id] = shotData[id]!;
     }
     shotStore.save(atlasFingerprint(), shots);
@@ -279,7 +280,12 @@ export function createMapController(options: MapControllerOptions) {
       // batches are cut instance by instance.
       shotRenderer.clippingPlanes = region.clipPlanes;
       shotRenderer.render(scene, shotCamera);
-      shotData[region.id] = shotRenderer.domElement.toDataURL('image/png');
+      const shot = shotRenderer.domElement.toDataURL('image/png');
+      if (!shot.startsWith('data:image/png;base64,')) {
+        shotData[region.id] = null;
+        return;
+      }
+      shotData[region.id] = shot;
       shotsFingerprint = atlasFingerprint();
       persistAtlasShots();
     } catch {
@@ -315,7 +321,7 @@ export function createMapController(options: MapControllerOptions) {
       // 纪元兜住已发生的失效；指纹兜住未触发失效但场景身份已漂移的情况。
       if (destroyed || hydrateEpoch !== atlasEpoch || hydrateFingerprint !== atlasFingerprint()) return;
       let hydratedActivePage = false;
-      for (const id of ATLAS_REGION_IDS) {
+      for (const id of regionIds) {
         const shot = shots[id];
         if (!shotData[id] && shot && shot.startsWith('data:image/png;base64,')) {
           shotData[id] = shot;
@@ -323,7 +329,7 @@ export function createMapController(options: MapControllerOptions) {
         }
       }
       // 已接受的图纸与本会话当前指纹一致，记住它，供可用性回放比对。
-      if (ATLAS_REGION_IDS.some((id) => Boolean(shotData[id]))) shotsFingerprint = hydrateFingerprint;
+      if (regionIds.some((id) => Boolean(shotData[id]))) shotsFingerprint = hydrateFingerprint;
       // 补齐的正是当前打开且缺图的页：刷新显示，否则纸面要等到下一次
       // updateImage 才有图。
       if (hydratedActivePage) updateImage();
@@ -335,9 +341,9 @@ export function createMapController(options: MapControllerOptions) {
       // the retry instead of a preload that silently did nothing.
       if (destroyed || !options.getScene()) return;
       shotsPreloaded = true;
-      if (!shotData.main) captureShot(MAP_REGIONS.main);
-      if (!shotData.north) captureShot(MAP_REGIONS.north);
-      if (!shotData.archipelago) captureShot(MAP_REGIONS.archipelago);
+      for (const id of regionIds) {
+        if (!shotData[id]) captureShot(MAP_REGIONS[id]);
+      }
       // The one-shot attempt has finished, whether or not a capture succeeded.
       // Tests use this to distinguish "preload failed (page left uncached)" from
       // "preload still pending", so a genuine SwiftShader capture failure does
@@ -356,7 +362,12 @@ export function createMapController(options: MapControllerOptions) {
     renderIcons();
     if (!shotData[activeRegion.id]) captureShot(activeRegion);
     const shot = shotData[activeRegion.id];
-    if (shot && image.src !== shot) image.src = shot;
+    if (shot) {
+      if (image.src !== shot) image.src = shot;
+    } else {
+      image.removeAttribute('src');
+    }
+    image.style.visibility = shot ? '' : 'hidden';
     if (image.alt !== activeRegion.alt) image.alt = activeRegion.alt;
     const title = options.document.getElementById('mapTitle');
     if (title && title.textContent !== activeRegion.title) title.textContent = activeRegion.title;
@@ -823,7 +834,7 @@ export function createMapController(options: MapControllerOptions) {
   }
 
   function invalidateShot(reason: 'availability' | 'theme' | 'scene' = 'availability'): void {
-    const hasShots = ATLAS_REGION_IDS.some((id) => Boolean(shotData[id]));
+    const hasShots = regionIds.some((id) => Boolean(shotData[id]));
     // 可用性回放（启动、模型重载、施工结束）不盲目清库：若当前没有内存图纸，
     // 或已观察图纸的指纹与当前状态一致，就保留图纸与跨会话缓存；只有指纹
     // 真的漂移（地图截到的是另一种可用性状态）才重抓。

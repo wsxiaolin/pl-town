@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { stubFullScene } from './helpers';
 
 async function enterCity(page: import('@playwright/test').Page) {
   await page.addInitScript(() => {
@@ -238,6 +239,7 @@ test('generated resident houses block manual movement', async ({ page }) => {
 });
 
 test('city renders the expanded residence catalog and the modeled west beach', async ({ page }) => {
+  await stubFullScene(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await enterCity(page);
   const sceneContent = await page.evaluate(() => {

@@ -10,6 +10,7 @@ import {
 import { WORLD_ACHIEVEMENTS } from '../gameplay/progression/worldAchievements';
 
 interface SceneInterestPointControllerOptions {
+  minimal?: boolean;
   dialogs: Pick<CityDialogController, 'openStory'>;
   inventory: InventoryPort;
   awardAchievement: (achievementId: string, achievementName: string) => void | Promise<void>;
@@ -169,11 +170,15 @@ export function createSceneInterestPointController(
   return {
     armBeachEncounter() { beachTriggerArmed = true; },
     async interact(id) {
-      // 站牌优先交乘车控制器（T4b-c3）：station-* ID 与故事/特性/内置分支无交集，
-      // 钩子未注入（c4 之前）时此处短路为 false，路由照旧。
-      if (options.interactWithTransit?.(id)) return;
-      if (options.interactWithStory?.(id)) return;
-      if (await options.interactWithFeature?.(id)) return;
+      if (options.minimal) {
+        if (id !== 'origin-orange-tree' && id !== 'cat-cafe-note') return;
+      } else {
+        // 站牌优先交乘车控制器（T4b-c3）：station-* ID 与故事/特性/内置分支无交集，
+        // 钩子未注入（c4 之前）时此处短路为 false，路由照旧。
+        if (options.interactWithTransit?.(id)) return;
+        if (options.interactWithStory?.(id)) return;
+        if (await options.interactWithFeature?.(id)) return;
+      }
       if (id === 'cat-cafe-note') {
         options.dialogs.openStory({ title: '掉落的纸', role: '猫咖馆旁', text: '' });
         const achievement = WORLD_ACHIEVEMENTS.catCafeNote;
@@ -182,7 +187,7 @@ export function createSceneInterestPointController(
       }
 
       if (id === 'origin-orange-tree') {
-        const dispatched = await options.inventory.claimReward('mandarin_daily');
+        const dispatched = options.inventory.isOnline() && await options.inventory.claimReward('mandarin_daily');
         const rewardMessage = dispatched
           ? '获得沃柑 ×1'
           : options.inventory.isOnline()

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { FRAME_ADVANCE_TIMEOUT, waitForCityReady } from './helpers';
+import { FRAME_ADVANCE_TIMEOUT, stubCityWebSocket, stubFullScene, waitForCityReady } from './helpers';
 
 const viewports = [
   { name: 'desktop', width: 1440, height: 900 },
@@ -8,8 +8,9 @@ const viewports = [
   { name: 'se-landscape', width: 667, height: 375 },
 ];
 
-test('minimal city boots with the map accessible and the activity panel hidden', async ({ page }) => {
-  await page.route('**/town-api/scene-mode', (route) => route.fulfill({ json: { minimal: true } }));
+test('first visit defaults to a minimal city with a usable map when the mode API is offline', async ({ page }) => {
+  stubCityWebSocket(page, { user: 'minimal-activity' });
+  await page.route('**/town-api/scene-mode', (route) => route.abort());
   await waitForCityReady(page, 'minimal-activity');
   await expect(page.locator('#activityPanelToggle')).toBeHidden();
   await expect(page.locator('#activityPanelOverlay')).toBeHidden();
@@ -22,6 +23,8 @@ for (const viewport of viewports) {
     // Allow for both city boot and panel transitions on a software renderer.
     test.setTimeout(150_000);
     await page.setViewportSize(viewport);
+    await stubFullScene(page);
+    stubCityWebSocket(page, { user: `activity-${viewport.name}` });
     await waitForCityReady(page, `activity-${viewport.name}`);
 
     await page.locator('#activityPanelToggle').click({ force: true });

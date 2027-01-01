@@ -1,8 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
-import { RENDER_SETTINGS, waitForCityBooted } from './helpers';
+import { RENDER_SETTINGS, stubFullScene, waitForCityBooted } from './helpers';
 
 async function prepareIceWallInventory(page: Page, hasLemonade = true): Promise<void> {
+  await stubFullScene(page);
   await page.addInitScript(({ settings, initialHasLemonade }) => {
     localStorage.setItem('minicityCGSeenV3', 'true');
     localStorage.setItem('minicityUser', 'ice-wall-tester');

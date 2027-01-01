@@ -63,7 +63,7 @@ function parseWeather(value: unknown): WeatherConfig {
 }
 
 export function getSceneMode() {
-  return { minimal: readRow('scene-mode') === true };
+  return { minimal: readRow('scene-mode') !== false };
 }
 
 export function setSceneMode(minimal: boolean) {
